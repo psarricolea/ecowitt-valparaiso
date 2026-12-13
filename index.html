@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estaciones Ecowitt · Gran Valparaíso — isotermas</title>
+<meta name="description" content="Temperatura, humedad, humidex, isla de calor, olas de calor y precipitación con estaciones ciudadanas Ecowitt en Gran Valparaíso.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f5f1; --panel:#ffffff; --ink:#1d2326; --muted:#67727a; --line:#e3e1da;
+    --accent:#0f6e7a; --accent-soft:#e3f1f2; --warn:#b4541b;
+    --costa:#2a78d6; --interior:#eb6834; --grid:#ecebe6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .app{display:grid;grid-template-columns:360px 1fr;height:100vh}
+  aside{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:18px 18px 24px}
+  main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+  #map{flex:1 1 auto;min-height:0;width:100%}
+  #charts{flex:0 0 auto;max-height:46%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);padding:12px 16px 14px;display:none}
+  #charts.on{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  #charts.one{grid-template-columns:1fr}
+  #doc{display:none;overflow:auto;padding:28px 36px 60px;background:var(--panel);height:100%}
+  #doc.on{display:block}
+  h1{font-size:17px;margin:0 0 2px;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:12.5px;margin-bottom:12px}
+  .tabs{display:flex;flex-wrap:wrap;gap:0 2px;border-bottom:1px solid var(--line);margin:0 -18px 12px;padding:0 12px}
+  .tabs button{border:none;background:none;font:inherit;font-size:13px;color:var(--muted);padding:8px 7px 9px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tabs button:hover{color:var(--ink)}
+  .tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+  .grp{margin:14px 0}
+  .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px;font-weight:600}
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:5px 11px;font:inherit;font-size:13px;cursor:pointer}
+  .seg button:hover{border-color:#c9c6bc}
+  .seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  input[type=date]{font:inherit;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff;color:var(--ink)}
+  input[type=date]:disabled{opacity:.45}
+  .nav{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 9px;cursor:pointer;font:inherit}
+  .nav:disabled{opacity:.45;cursor:default}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);margin:2px 0}
+  .status{font-size:12.5px;color:var(--muted);margin-top:4px;min-height:18px}
+  .note{color:var(--muted);font-size:12px;line-height:1.45;margin-top:6px}
+  .warnbox{background:#fff4e5;border:1px solid #f3d3a8;color:#7a4a12;border-radius:8px;padding:8px 10px;font-size:12.5px;margin:10px 0;line-height:1.45}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;font-weight:600;padding:6px 4px;border-bottom:1px solid var(--line)}
+  td{padding:5px 4px;border-bottom:1px solid #f0eee8;vertical-align:top}
+  td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+  td.h{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+  tr.stale td{color:#a3a9ad}
+  tbody tr:hover td{background:#faf9f6;cursor:pointer}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+  .tag{display:inline-block;font-size:10.5px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted);margin-left:4px}
+  .legend{background:rgba(255,255,255,.95);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px;box-shadow:0 1px 6px rgba(0,0,0,.08);min-width:150px;max-width:240px}
+  .legend .t{font-weight:600;margin-bottom:6px;font-size:12.5px}
+  .legend .r{display:flex;align-items:center;gap:8px;margin:2px 0;font-variant-numeric:tabular-nums}
+  .legend .sw{width:22px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.08);flex:none}
+  .legend .note{margin-top:6px}
+  .iso-label{background:rgba(255,255,255,.85);border:none;box-shadow:none;padding:0 3px;font-size:11px;font-weight:600;color:#222;border-radius:3px}
+  .iso-label:before{display:none}
+  .st-label{background:#fff;border:1px solid rgba(0,0,0,.18);box-shadow:0 1px 3px rgba(0,0,0,.12);padding:1px 5px;font-weight:700;font-size:12px;border-radius:4px;font-variant-numeric:tabular-nums}
+  .st-label.stale{color:#9aa0a4;font-weight:500}
+  .st-label.prelim{border-style:dashed;color:#7a4a12}
+  .st-label.enola{border:2px solid #b2182b;color:#b2182b}
+  #olaBody td:first-child,#icuBody td:first-child,#tbody td:first-child{white-space:nowrap}
+  .ref-ic{width:20px;height:20px;transform:rotate(45deg);border:2px solid #fff;border-radius:3px}
+  .ref-key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin-top:6px}
+  .ref-key span{display:inline-flex;align-items:center;gap:6px}
+  .ref-key i{display:inline-block;width:11px;height:11px;transform:rotate(45deg);border-radius:2px}
+  .pop td{padding:1px 8px 1px 0;border:none;font-size:12.5px}
+  .pop td:first-child{color:var(--muted);white-space:nowrap}
+  .ex-sum{font-size:13px;margin:2px 0 8px;line-height:1.4}
+  .ex-r{display:grid;grid-template-columns:12px minmax(0,1fr) 92px;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+  .ex-r .sw{width:12px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.08)}
+  .ex-r .bar{height:14px;background:#eceae4;border-radius:3px;position:relative;overflow:hidden}
+  .ex-r .bar i{position:absolute;inset:0 auto 0 0;border-radius:3px;opacity:.85}
+  .ex-r .bar span{position:relative;padding-left:5px;font-size:11.5px;line-height:14px;white-space:nowrap}
+  .ex-r .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ex-note{color:var(--muted);font-size:11.5px;margin-top:6px;line-height:1.4}
+  .chart h3{font-size:13px;margin:0 0 2px}
+  .chart .cap{color:var(--muted);font-size:11.5px;margin-bottom:4px}
+  .chart .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink);margin:2px 0 4px}
+  .chart .key span{display:inline-flex;align-items:center;gap:6px}
+  .chart .key i{display:inline-block;width:14px;height:3px;border-radius:2px}
+  .chart .key i.sq{width:10px;height:10px}
+  svg.ch{display:block;width:100%;height:auto;font:10.5px ui-sans-serif,system-ui,sans-serif;overflow:visible}
+  svg.ch .ax{fill:#67727a}
+  svg.ch .gl{stroke:var(--grid);stroke-width:1}
+  svg.ch .zero{stroke:#9aa0a4;stroke-width:1}
+  .tt{position:fixed;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);padding:6px 9px;font-size:12px;z-index:2000;display:none;font-variant-numeric:tabular-nums;max-width:270px}
+  .bars .r{display:grid;grid-template-columns:minmax(0,1fr) 120px 56px;gap:8px;align-items:center;font-size:12.5px;margin:3px 0;cursor:pointer}
+  .bars .r:hover{background:#faf9f6}
+  .bars .bar{height:12px;background:#eceae4;border-radius:3px;position:relative;overflow:hidden}
+  .bars .bar i{position:absolute;inset:0 auto 0 0;border-radius:3px}
+  .bars .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  #doc article{max-width:860px;margin:0 auto;line-height:1.6}
+  #doc h2{font-size:20px;margin:0 0 4px}
+  #doc h3{font-size:15px;margin:26px 0 6px}
+  #doc table{font-size:13px;margin:6px 0 10px}
+  #doc td,#doc th{padding:5px 8px}
+  #doc li{margin:4px 0}
+  .foot{color:var(--muted);font-size:11.5px;margin-top:16px;line-height:1.5}
+  .pane[hidden]{display:none}
+  @media (max-width:900px){
+    .app{grid-template-columns:1fr;grid-template-rows:auto auto;height:auto}
+    aside{border-right:none;border-bottom:1px solid var(--line)}
+    main{height:auto}
+    #map{height:62vh;flex:none}
+    #charts.on{grid-template-columns:1fr;max-height:none}
+    #doc{padding:18px 16px 40px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Estaciones Ecowitt · Gran Valparaíso</h1>
+    <div class="sub">Temperatura, humedad, humidex, isla de calor y olas de calor con isolíneas interpoladas · <span id="periodo">…</span></div>
+    <nav class="tabs" id="tabs">
+      <button data-t="mapa" class="on">Mapa</button>
+      <button data-t="icu">Isla de calor</button>
+      <button data-t="olas">Olas de calor</button>
+      <button data-t="pp">Precipitación</button>
+      <button data-t="met">Metodología</button>
+    </nav>
+
+    <!-- ===== Mapa (como el visor de San Felipe) ===== -->
+    <section class="pane" id="p-mapa">
+      <div class="grp">
+        <div class="lbl">Variable</div>
+        <div class="seg" id="varSeg">
+          <button data-v="t" class="on">Temperatura</button>
+          <button data-v="rh">Humedad relativa</button>
+          <button data-v="hx">Humidex</button>
+          <button data-v="icu">Isla de calor</button>
+          <button data-v="pp">Precipitación</button>
+        </div>
+      </div>
+      <div class="grp" id="icuOpts" hidden>
+        <div class="note" style="margin-top:0">ΔT de cada estación respecto de la referencia de su zona en el mismo momento: <b>costa baja</b> → 302869 Laguna Verde; <b>interior</b> (terreno &gt; 100 m o &gt; 3 km del mar) → 291651 (rural, valle bajo del Aconcagua). En Máx./Mín. diaria, diferencia de Tmáx o Tmín. <b>De día, el interior es preliminar</b>: la referencia está a 5,8 km del mar y es algo más marítima que Quilpué y Villa Alemana.</div>
+      </div>
+      <div class="grp">
+        <div class="lbl">Momento (hora local)</div>
+        <div class="seg" id="momSeg"></div>
+      </div>
+      <div class="grp row">
+        <div>
+          <div class="lbl">Fecha</div>
+          <div class="row" style="gap:6px">
+            <button class="nav" id="prevDay" aria-label="Día anterior">◀</button>
+            <input type="date" id="fecha">
+            <button class="nav" id="nextDay" aria-label="Día siguiente">▶</button>
+          </div>
+        </div>
+      </div>
+      <div class="grp">
+        <label class="chk"><input type="checkbox" id="bandChk" checked> Bandas de color</label>
+        <label class="chk"><input type="checkbox" id="ptsChk"> Estaciones</label>
+        <label class="chk"><input type="checkbox" id="mzChk" checked> Manzanas censo 2024</label>
+        <label class="chk"><input type="checkbox" id="trendChk" checked> Tendencia con altitud y distancia a la costa</label>
+        <div class="ref-key" id="refKey" hidden><span><i style="background:var(--costa)"></i>Ref. costa baja (302869)</span><span><i style="background:var(--interior)"></i>Ref. interior (291651, fuera del área urbana)</span></div>
+      </div>
+      <div class="grp">
+        <div class="lbl">Interpolación</div>
+        <div class="seg" id="metSeg">
+          <button data-k="kriging" class="on">Kriging ordinario</button>
+          <button data-k="idw">IDW</button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="lbl">Mapa base</div>
+        <div class="seg" id="baseSeg">
+          <button data-b="gris" class="on">Gris claro</button>
+          <button data-b="calles">Calles</button>
+          <button data-b="oscuro">Oscuro</button>
+          <button data-b="osm">OpenStreetMap</button>
+          <button data-b="sat">Satélite</button>
+        </div>
+      </div>
+      <div class="status" id="status"></div>
+      <div class="grp" id="expoBox" hidden>
+        <div class="lbl">Población expuesta · Censo 2024</div>
+        <div id="expo"></div>
+      </div>
+      <div class="grp">
+        <div class="lbl">Estaciones</div>
+        <table><thead><tr><th>Estación</th><th id="thVal" style="text-align:right">Valor</th><th style="text-align:right">Zona</th></tr></thead><tbody id="tbody"></tbody></table>
+      </div>
+    </section>
+
+    <!-- ===== Isla de calor ===== -->
+    <section class="pane" id="p-icu" hidden>
+      <div class="grp">
+        <div class="lbl">Ventana</div>
+        <div class="seg" id="icuSeg">
+          <button data-w="noche" class="on">Nocturna 00–06 h</button>
+          <button data-w="dia">Diurna 12–17 h</button>
+        </div>
+      </div>
+      <div class="note">ΔT = T<sub>estación</sub> − T<sub>referencia de su zona</sub>, promedio de los días con ≥ 75 % de datos. <b>Costa baja</b> (terreno ≤ 100 m y ≤ 3 km del mar) → 302869 Laguna Verde. <b>Interior</b> → 291651 (rural, valle bajo del Aconcagua). Bandas e isolíneas: kriging de la ΔT media de cada estación.</div>
+      <div class="warnbox" id="icuWarn" hidden><b>ΔT diurna del interior: preliminar.</b> La referencia 291651 es rural pero está a 5,8 km del mar (amplitud diaria 9,4 °C, frente a 10,8 °C del interior urbano). De día, la ΔT del interior puede incluir algo de calentamiento continental además de la señal urbana.</div>
+      <div class="grp" id="icuExpoBox" hidden><div class="lbl">Población expuesta · Censo 2024</div><div id="icuExpo"></div></div>
+      <div class="grp" id="icuResumen"></div>
+      <table><thead><tr><th>Estación</th><th style="text-align:right">ΔT (°C)</th><th style="text-align:right">Días</th></tr></thead><tbody id="icuBody"></tbody></table>
+    </section>
+
+    <!-- ===== Olas de calor ===== -->
+    <section class="pane" id="p-olas" hidden>
+      <div class="grp">
+        <div class="lbl">Tipo</div>
+        <div class="seg" id="olaSeg">
+          <button data-o="d" class="on">Diurna (Tmáx)</button>
+          <button data-o="n">Nocturna (Tmín)</button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="lbl">Vista</div>
+        <div class="seg" id="olaVistaSeg">
+          <button data-x="dia" class="on">Un día: intensidad</button>
+          <button data-x="periodo">Todo el período</button>
+        </div>
+      </div>
+      <div class="grp" id="olaDiaBox">
+        <div class="lbl">Fecha</div>
+        <div class="row" style="gap:6px">
+          <button class="nav" id="olaPrev" aria-label="Día anterior">◀</button>
+          <input type="date" id="olaFecha">
+          <button class="nav" id="olaNext" aria-label="Día siguiente">▶</button>
+        </div>
+        <div class="lbl" style="margin-top:10px">Días más intensos (mediana de la red)</div>
+        <div class="seg" id="olaTop"></div>
+      </div>
+      <div class="note">Todas las estaciones comparadas con los umbrales diarios de <b>Valparaíso-Rodelillo (DMC)</b>. <b>Intensidad</b> = Tmáx (Tmín) del día − umbral de esa fecha, interpolada por kriging con tendencia de altitud y distancia a la costa. Día (noche) cálido: sobre el umbral. <b>Ola de calor:</b> 3 o más días (noches) cálidos consecutivos; un día sin dato corta la racha.</div>
+      <div class="warnbox" id="olaWarn" hidden><b>Olas nocturnas: indicativas.</b> Casi todas las estaciones, incluida la rural de Laguna Verde, superan el umbral nocturno de Rodelillo la mayoría de las noches. El umbral de una estación en altura y expuesta al viento probablemente no es comparable con sensores ciudadanos urbanos y costeros.</div>
+      <div class="grp" id="olaResumen"></div>
+      <div class="grp" id="olaExpoBox" hidden><div class="lbl">Población expuesta · Censo 2024</div><div id="olaExpo"></div></div>
+      <table><thead><tr id="olaHead"></tr></thead><tbody id="olaBody"></tbody></table>
+    </section>
+
+    <!-- ===== Precipitación ===== -->
+    <section class="pane" id="p-pp" hidden>
+      <div class="note" style="margin-top:0">Acumulado del período por estación (suma de los días con ≥ 50 % de datos; la lluvia caída durante un hueco se pierde). Sin control de calidad de lluvia todavía. Haga clic en una estación para ver sus barras diarias junto a las referencias.</div>
+      <div class="grp"><div class="lbl">Acumulado del período (mm)</div><div class="bars" id="ppBars"></div></div>
+    </section>
+
+    <section class="pane" id="p-met" hidden>
+      <div class="note" style="margin-top:0">Fuentes, control de calidad, regla de referencias, interpolación, humidex, olas de calor y advertencias.</div>
+    </section>
+
+    <div class="foot">
+      Datos: estaciones ciudadanas publicadas en el <a href="https://www.ecowitt.net/home/map" target="_blank" rel="noopener">Ecowitt Weather Map</a>, con identificadores anónimos y coordenadas redondeadas (~110 m); solo datos horarios agregados.
+      Interpolación por kriging ordinario (variograma lineal, como Surfer; alternativa IDW, potencia 2) de los residuos de la regresión con altitud y distancia a la costa, sobre el límite urbano (manzanas Censo 2024, INE) más 500 m.
+      Humidex según Environment Canada (Masterton &amp; Richardson, 1979): &lt;30 sin malestar; 30–39 algo de malestar; 40–45 gran malestar; 46–53 peligroso; ≥54 golpe de calor inminente (no aplica con T &lt; 20 °C).
+      Olas de calor con umbrales diarios de Valparaíso-Rodelillo (DMC).<br>
+      Actualizado: <span id="gen">…</span>
+    </div>
+  </aside>
+  <main>
+    <div id="map"></div>
+    <div id="charts"></div>
+    <div id="doc"></div>
+  </main>
+</div>
+<div class="tt" id="tt"></div>
+<script src="metodologia.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
