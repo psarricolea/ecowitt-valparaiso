@@ -86,8 +86,9 @@ const D = {};
 async function load() {
   const names = ["meta", "estaciones", "horario", "diario", "icu", "olas", "grilla", "area", "ultimo"];
   const url = n => (n === "grilla" || n === "area" ? CONFIG.GEO : CONFIG.DATOS) + n + ".json";
-  const res = await Promise.all(names.map(n => fetch(url(n), { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null)));
+  const res = await Promise.all(names.map(n => fetch(url(n), { cache: "no-cache" }).then(async r => r.ok ? JSON.parse((await r.text()).replace(/:\s*NaN\b/g, ":null")) : null).catch(e => { console.error(n, e); return null; })));
   names.forEach((n, i) => D[n] = res[i]);
+  D.estaciones = D.estaciones.filter(s => ZONA[s.zona]);   // estaciones sin metadatos (zona) quedan fuera hasta completarlas
   D.byId = Object.fromEntries(D.estaciones.map(s => [s.id, s]));
   D.t0 = Date.parse(D.horario.t0);
   D.ult = D.ultimo ? Object.fromEntries(D.ultimo.est.map(e => [e.id, e])) : {};
